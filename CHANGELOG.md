@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.7-beta.1 - 2026-12-01
+
+- Refresh the history chart immediately when switching probes or time ranges, ignore late responses from the previous selection, and stop background refreshes when the card is removed.
+
 ## v0.3.6 - 2026-05-02
 
 - Switched the visual editor color fields to Home Assistant's native color picker so shared, app, and history colors are easier to configure.

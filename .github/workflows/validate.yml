@@ -19,6 +19,9 @@ jobs:
       - name: Validate JavaScript
         run: node --check meater-bbq-card.js
 
+      - name: Test card behavior
+        run: npm test
+
       - name: Validate JSON
         run: |
           python -m json.tool hacs.json

@@ -1,4 +1,4 @@
-const MEATER_BBQ_CARD_VERSION = "0.3.5";
+const MEATER_BBQ_CARD_VERSION = "0.3.7-beta.1";
 const MEATER_PROBE_CARD_TAG = "meater-probe-card";
 const MEATER_HISTORY_CARD_TAG = "meater-probe-history-card";
 const MEATER_COMPACT_CARD_TAG = "meater-compact-card";
@@ -1918,7 +1918,8 @@ class MeaterProbeHistoryCard extends MeaterBaseCard {
   constructor() {
     super();
     this._history = null;
-    this._loading = false;
+    this._historyKey = undefined;
+    this._historyRequest = undefined;
     this._lastFetchAt = 0;
     this._refreshTimer = undefined;
   }
@@ -1929,16 +1930,13 @@ class MeaterProbeHistoryCard extends MeaterBaseCard {
       refresh_interval: 300,
       ...(config ?? {}),
     };
-    this._entities = this._buildEntities();
-    this._render();
-    this._maybeLoadHistory();
+    this._clearHistoryTimer();
+    this._updateHistory();
   }
 
   set hass(hass) {
     this._hass = hass;
-    this._entities = this._buildEntities();
-    this._render();
-    this._maybeLoadHistory();
+    this._updateHistory();
   }
 
   connectedCallback() {
@@ -1948,7 +1946,8 @@ class MeaterProbeHistoryCard extends MeaterBaseCard {
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    window.clearTimeout(this._refreshTimer);
+    this._historyRequest = undefined;
+    this._clearHistoryTimer();
   }
 
   getCardSize() {
@@ -1984,12 +1983,36 @@ class MeaterProbeHistoryCard extends MeaterBaseCard {
     return cssColor(this._config[key], fallback);
   }
 
+  _updateHistory() {
+    this._entities = this._buildEntities();
+    const { core_temp, ambient_temp, target_temp } = this._entities;
+    const key = JSON.stringify([core_temp, ambient_temp, target_temp, this._hoursToShow()]);
+    if (key !== this._historyKey) {
+      this._historyKey = key;
+      this._historyRequest = undefined;
+      this._history = null;
+      this._lastFetchAt = 0;
+      this._clearHistoryTimer();
+    }
+    this._render();
+    this._maybeLoadHistory();
+  }
+
+  _clearHistoryTimer() {
+    window.clearTimeout(this._refreshTimer);
+    this._refreshTimer = undefined;
+  }
+
   _maybeLoadHistory() {
-    if (!this._hass || this._loading || !this.isConnected) {
+    if (!this.isConnected || this._historyRequest) {
       return;
     }
-    const now = Date.now();
-    if (this._lastFetchAt && now - this._lastFetchAt < this._refreshMs()) {
+    const remaining = this._lastFetchAt ? this._lastFetchAt + this._refreshMs() - Date.now() : 0;
+    if (remaining > 0) {
+      this._refreshTimer ??= window.setTimeout(() => {
+        this._refreshTimer = undefined;
+        this._maybeLoadHistory();
+      }, remaining);
       return;
     }
     this._loadHistory();
@@ -1997,15 +2020,18 @@ class MeaterProbeHistoryCard extends MeaterBaseCard {
 
   async _loadHistory() {
     const ids = entityIds(this._entities, ["core_temp", "ambient_temp", "target_temp"]);
-    if (!ids.length || !this._hass?.callWS) {
+    if (!this.isConnected || this._historyRequest || !ids.length || !this._hass?.callWS) {
       return;
     }
-    this._loading = true;
+    this._clearHistoryTimer();
+    const request = Symbol();
+    this._historyRequest = request;
     this._render();
     const end = new Date();
     const start = new Date(end.getTime() - this._hoursToShow() * 60 * 60 * 1000);
+    let history;
     try {
-      this._history = await this._hass.callWS({
+      history = await this._hass.callWS({
         type: "history/history_during_period",
         start_time: start.toISOString(),
         end_time: end.toISOString(),
@@ -2014,22 +2040,23 @@ class MeaterProbeHistoryCard extends MeaterBaseCard {
         no_attributes: true,
         significant_changes_only: false,
       });
-      this._lastFetchAt = Date.now();
     } catch (error) {
-      this._history = { error: String(error?.message || error) };
-    } finally {
-      this._loading = false;
-      this._render();
-      window.clearTimeout(this._refreshTimer);
-      this._refreshTimer = window.setTimeout(() => this._loadHistory(), this._refreshMs());
+      history = { error: String(error?.message || error) };
     }
+    if (this._historyRequest !== request || !this.isConnected) {
+      return;
+    }
+    this._history = history;
+    this._historyRequest = undefined;
+    this._lastFetchAt = Date.now();
+    this._render();
+    this._maybeLoadHistory();
   }
 
   _render() {
     if (!this.shadowRoot || !this._hass) {
       return;
     }
-    this._entities = this._buildEntities();
     const coreState = this._state(this._entities.core_temp);
     if (!coreState) {
       this._renderEntitySetupHelp(
@@ -2058,7 +2085,7 @@ class MeaterProbeHistoryCard extends MeaterBaseCard {
             </span>
             <button class="status-pill" data-action="refresh">
               <ha-icon icon="mdi:refresh"></ha-icon>
-              ${html(this._loading ? "Loading" : `${this._hoursToShow()}h`)}
+              ${html(this._historyRequest ? "Loading" : `${this._hoursToShow()}h`)}
             </button>
           </header>
 
@@ -2133,7 +2160,7 @@ class MeaterProbeHistoryCard extends MeaterBaseCard {
       return `
         <div class="chart status-line">
           <ha-icon icon="mdi:chart-line"></ha-icon>
-          <span>${html(this._loading ? "Loading history..." : "No history points yet")}</span>
+          <span>${html(this._historyRequest ? "Loading history..." : "No history points yet")}</span>
         </div>
       `;
     }

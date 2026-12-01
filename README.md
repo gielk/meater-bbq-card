@@ -17,15 +17,13 @@ The repository ships six frontend cards:
 
 ## Installation
 
-### HACS
+### Marketplace or HACS
 
-1. Open HACS.
-2. Add `https://github.com/gielk/meater-bbq-card` as a custom repository.
-3. Choose category `Dashboard`.
-4. Install `Meater BBQ Cards`.
-5. Refresh the browser cache.
+1. [Open Meater BBQ Cards in Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=gielk&repository=meater-bbq-card&category=plugin). The link opens Marketplace on Home Assistant 2026.11 and later, or HACS on older versions.
+2. Add the custom repository if prompted, then install `Meater BBQ Cards`.
+3. Refresh your dashboard.
 
-HACS should add the frontend resource automatically. If you add it manually, use:
+Marketplace and HACS register the frontend resource automatically for dashboards with UI-managed resources. If you manage dashboard resources in YAML, use the installed resource URL as a module. A typical HACS resource looks like this.
 
 ```yaml
 url: /hacsfiles/meater-bbq-card/meater-bbq-card.js
